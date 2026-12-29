@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cs_primary">#176B5B</color>
+    <color name="cs_on_primary">#FFFFFF</color>
+    <color name="cs_secondary">#4B635B</color>
+    <color name="cs_background">#F4F7F5</color>
+    <color name="cs_surface">#FFFFFF</color>
+    <color name="cs_ink">#17211D</color>
+    <color name="cs_muted">#66736D</color>
+</resources>
