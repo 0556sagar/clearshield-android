@@ -209,15 +209,25 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Add a domain rule")
             .setView(input)
-            .setItems(options) { _, which ->
+            .setPositiveButton("Block") { _, _ ->
                 val domain = input.text.toString().trim()
-                if (domain.isEmpty()) {
-                    Toast.makeText(this, "Enter a domain first", Toast.LENGTH_SHORT).show()
-                    return@setItems
+                if (HostParser.normalize(domain) == null) {
+                    Toast.makeText(this, "Enter a valid domain", Toast.LENGTH_SHORT).show()
+                } else {
+                    AppPrefs.addRule(this, domain, false)
+                    Toast.makeText(this, "Domain blocked", Toast.LENGTH_SHORT).show()
+                    refreshStatus()
                 }
-                AppPrefs.addRule(this, domain, which == 1)
-                Toast.makeText(this, "Rule saved", Toast.LENGTH_SHORT).show()
-                refreshStatus()
+            }
+            .setNeutralButton("Allow") { _, _ ->
+                val domain = input.text.toString().trim()
+                if (HostParser.normalize(domain) == null) {
+                    Toast.makeText(this, "Enter a valid domain", Toast.LENGTH_SHORT).show()
+                } else {
+                    AppPrefs.addRule(this, domain, true)
+                    Toast.makeText(this, "Domain allowed", Toast.LENGTH_SHORT).show()
+                    refreshStatus()
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
