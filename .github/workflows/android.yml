@@ -73,11 +73,17 @@ jobs:
       - name: Assemble debug APK
         run: gradle assembleDebug
 
+      - name: Prepare versioned APK filename
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/ClearShield-${ANDROID_VERSION_NAME}.apk"
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: clearshield-v${{ steps.version.outputs.version_name }}-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ClearShield-${{ steps.version.outputs.version_name }}
+          path: app/build/outputs/apk/debug/ClearShield-${{ steps.version.outputs.version_name }}.apk
           if-no-files-found: error
 
       - name: Publish versioned GitHub Release
@@ -85,10 +91,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version_name }}
-          name: ClearShield v${{ steps.version.outputs.version_name }}
+          name: ClearShield ${{ steps.version.outputs.version_name }}
           target_commitish: ${{ github.sha }}
           body: |
-            ## ClearShield v${{ steps.version.outputs.version_name }}
+            ## ClearShield ${{ steps.version.outputs.version_name }}
 
             Automatically published after the unit tests and APK build completed successfully.
 
@@ -96,7 +102,7 @@ jobs:
             - Systemless hosts mode for Magisk / KernelSU
             - Custom block and allow rules
             - Downloadable hosts lists
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: app/build/outputs/apk/debug/ClearShield-${{ steps.version.outputs.version_name }}.apk
           fail_on_unmatched_files: true
           make_latest: true
         env:
