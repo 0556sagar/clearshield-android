@@ -158,11 +158,12 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(this, DnsVpnService::class.java)
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-            Toast.makeText(this, "ClearShield VPN is starting", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Starting ClearShield VPN protection…", Toast.LENGTH_SHORT).show()
         } catch (error: Exception) {
             Toast.makeText(this, error.message ?: "Could not start VPN protection", Toast.LENGTH_LONG).show()
         }
-        main.postDelayed({ refreshStatus() }, 700)
+        main.postDelayed({ refreshStatus() }, 300)
+        main.postDelayed({ refreshStatus() }, 1_000)
     }
 
     @Deprecated("Deprecated by Android; retained for broad device compatibility")
@@ -176,6 +177,7 @@ class MainActivity : AppCompatActivity() {
         try {
             startService(intent)
         } catch (_: Exception) {
+            // stopService also tears down the TUN interface and invokes onDestroy.
             try { stopService(Intent(this, DnsVpnService::class.java)) } catch (_: Exception) { }
         }
     }
@@ -343,11 +345,34 @@ class MainActivity : AppCompatActivity() {
     private fun refreshStatus() {
         if (!::statusText.isInitialized) return
         val prefs = AppPrefs.prefs(this)
-        val active = prefs.getBoolean(AppPrefs.KEY_ACTIVE, false)
+        val mode = prefs.getString(AppPrefs.KEY_MODE, "vpn") ?: "vpn"
         val count = AppPrefs.effectiveBlockedDomains(this).size
-        statusText.text = if (active) "Protection is active" else "Protection is off"
         domainText.text = "$count domains in your blocklist"
         updatedText.text = "Lists updated: ${AppPrefs.lastUpdated(this)}"
+
+        if (mode == "root") {
+            statusText.text = "Checking root hosts protection…"
+            worker.execute {
+                val live = RootHostsInstaller.isProtectionLive()
+                main.post {
+                    when (live) {
+                        true -> {
+                            prefs.edit().putBoolean(AppPrefs.KEY_ACTIVE, true).apply()
+                            statusText.text = "Protection is active · Root hosts"
+                        }
+                        false -> {
+                            prefs.edit().putBoolean(AppPrefs.KEY_ACTIVE, false).apply()
+                            statusText.text = "Protection is off"
+                        }
+                        null -> statusText.text = "Protection state unavailable · Root error"
+                    }
+                }
+            }
+        } else {
+            val active = DnsVpnService.isProtectionRunning()
+            prefs.edit().putBoolean(AppPrefs.KEY_ACTIVE, active).apply()
+            statusText.text = if (active) "Protection is active · VPN" else "Protection is off"
+        }
     }
 
     private fun actionButton(text: String, action: () -> Unit) = Button(this).apply {
