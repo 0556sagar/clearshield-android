@@ -2,7 +2,10 @@ plugins {
     id("com.android.application")
 }
 
-val automaticVersionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 3
+// GitHub Actions supplies the next semantic version after inspecting the latest
+// successfully published release tag. These defaults keep local builds usable.
+val appVersionName = System.getenv("ANDROID_VERSION_NAME") ?: "1.0.1"
+val appVersionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 2
 
 android {
     namespace = "dev.clearshield.android"
@@ -12,8 +15,8 @@ android {
         applicationId = "dev.clearshield.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = automaticVersionCode
-        versionName = "1.0.1 (build $automaticVersionCode)"
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
