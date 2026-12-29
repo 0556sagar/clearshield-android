@@ -70,15 +70,53 @@ object RootHostsInstaller {
         } else Result(false, result.second.ifBlank { "Could not remove the hosts module." })
     }
 
+    /**
+     * Keep the command line passed to su short. Passing the generated hosts list in
+     * "su -c <script>" can exceed the OS argument-size limit on devices with large
+     * blocklists (E2BIG / error 7). Start a small shell command and stream the script
+     * through stdin instead.
+     */
     private fun runSu(command: String): Pair<Int, String> {
         return try {
-            val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            val process = ProcessBuilder("su", "-c", "sh")
+                .redirectErrorStream(true)
+                .start()
+
+            val output = StringBuilder()
+            val readerThread = Thread {
+                process.inputStream.bufferedReader().use { reader ->
+                    val buffer = CharArray(4096)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        synchronized(output) {
+                            output.append(buffer, 0, count)
+                        }
+                    }
+                }
+            }.apply {
+                name = "ClearShield-su-output"
+                isDaemon = true
+                start()
+            }
+
+            process.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(command)
+                writer.newLine()
+                writer.write("exit")
+                writer.newLine()
+            }
+
+            if (!process.waitFor(60, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
+                process.waitFor()
+                readerThread.join(1_000)
                 return Pair(124, "Root command timed out.")
             }
-            val output = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
-            Pair(process.exitValue(), output.trim())
+
+            readerThread.join(1_000)
+            val message = synchronized(output) { output.toString().trim() }
+            Pair(process.exitValue(), message)
         } catch (error: Exception) {
             Pair(127, error.message ?: "Unable to execute su.")
         }
