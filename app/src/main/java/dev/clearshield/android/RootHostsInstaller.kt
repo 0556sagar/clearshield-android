@@ -228,8 +228,8 @@ object RootHostsInstaller {
         } else {
             Result(true, disabled.message)
         }
+    }
 
-    /** Stream scripts over stdin to avoid E2BIG on large hosts lists. */
     /** Stream scripts over stdin to avoid E2BIG on large hosts lists. */
     private fun runSu(command: String): Pair<Int, String> {
         return try {
@@ -274,4 +274,5 @@ object RootHostsInstaller {
             Pair(127, error.message ?: "Unable to execute su.")
         }
     }
+}
 }
