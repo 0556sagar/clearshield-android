@@ -2,6 +2,8 @@ plugins {
     id("com.android.application")
 }
 
+val automaticVersionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 3
+
 android {
     namespace = "dev.clearshield.android"
     compileSdk = 36
@@ -10,8 +12,8 @@ android {
         applicationId = "dev.clearshield.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = automaticVersionCode
+        versionName = "1.0.1 (build $automaticVersionCode)"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
