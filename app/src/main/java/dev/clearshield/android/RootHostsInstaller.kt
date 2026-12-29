@@ -12,9 +12,10 @@ object RootHostsInstaller {
     private const val ACTIVE_MARKER = "# ClearShield systemless hosts"
     private const val DISABLED_MARKER = "# ClearShield protection disabled"
 
-    // Used only for legacy installs that were created before ClearShield saved
-    // the device's original hosts file. New installs preserve the original file.
-    private const val FALLBACK_HOSTS = "127.0.0.1 localhost\n::1 ip6-localhost ip6-loopback\n"
+    // Used only for legacy installs that predate the saved original-hosts backup.
+    private const val FALLBACK_HOSTS = """127.0.0.1 localhost
+::1 ip6-localhost ip6-loopback
+"""
 
     data class Result(val success: Boolean, val message: String)
 
@@ -23,14 +24,9 @@ object RootHostsInstaller {
         return result.first == 0 && result.second.contains("uid=0")
     }
 
-    /**
-     * null means the root command could not run; false means the live hosts file
-     * does not currently contain the ClearShield blocking marker.
-     */
+    /** null means the root command could not run. */
     fun isProtectionLive(): Boolean? {
-        val result = runSu(
-            "grep -q '^$ACTIVE_MARKER$' '$LIVE_HOSTS_PATH' && ! grep -q '^$DISABLED_MARKER$' '$LIVE_HOSTS_PATH'"
-        )
+        val result = runSu("grep -q '^$ACTIVE_MARKER\$' '$LIVE_HOSTS_PATH'")
         return when (result.first) {
             0 -> true
             1 -> false
@@ -51,72 +47,74 @@ object RootHostsInstaller {
         val moduleProp = "id=$MODULE_ID\nname=ClearShield Hosts\nversion=1.0.0\nversionCode=1\nauthor=ClearShield\ndescription=Systemless DNS ad and tracker blocking hosts list\n"
         val hosts64 = Base64.encodeToString(hosts.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val prop64 = Base64.encodeToString(moduleProp.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
         val script = """
             set -e
             MODULE_PATH='$MODULE_PATH'
             LIVE_HOSTS='$LIVE_HOSTS_PATH'
-            MODULE_HOSTS="\$MODULE_PATH/system/etc/hosts"
-            ORIGINAL_HOSTS="\$MODULE_PATH/hosts.original"
-            TMP="/data/local/tmp/clearshield-hosts.\$\$"
-            OLD="/data/local/tmp/clearshield-hosts-old.\$\$"
+            MODULE_HOSTS="${'$'}MODULE_PATH/system/etc/hosts"
+            ORIGINAL_HOSTS="${'$'}MODULE_PATH/hosts.original"
+            TMP="/data/local/tmp/clearshield-hosts.${'$'}${'$'}"
+            OLD="/data/local/tmp/clearshield-hosts-old.${'$'}${'$'}"
 
             [ -d /data/adb/modules ] || { echo 'No Magisk/KernelSU module directory found'; exit 22; }
-            mkdir -p "\$MODULE_PATH/system/etc"
+            mkdir -p "${'$'}MODULE_PATH/system/etc"
 
-            # Preserve the unmodified hosts file once, before the first overlay.
-            if [ ! -s "\$ORIGINAL_HOSTS" ]; then
-                if [ -r "\$LIVE_HOSTS" ] &&
-                   ! grep -q '^$ACTIVE_MARKER\$' "\$LIVE_HOSTS" &&
-                   ! grep -q '^$DISABLED_MARKER\$' "\$LIVE_HOSTS"; then
-                    cp "\$LIVE_HOSTS" "\$ORIGINAL_HOSTS"
+            # Preserve the original device hosts file before ClearShield first mounts.
+            if [ ! -s "${'$'}ORIGINAL_HOSTS" ]; then
+                if [ -r "${'$'}LIVE_HOSTS" ] &&
+                   ! grep -q '^$ACTIVE_MARKER$' "${'$'}LIVE_HOSTS" &&
+                   ! grep -q '^$DISABLED_MARKER$' "${'$'}LIVE_HOSTS"; then
+                    cp "${'$'}LIVE_HOSTS" "${'$'}ORIGINAL_HOSTS"
                 else
-                    printf '%s' '$FALLBACK_HOSTS' > "\$ORIGINAL_HOSTS"
+                    printf '%s' '$FALLBACK_HOSTS' > "${'$'}ORIGINAL_HOSTS"
                 fi
             fi
 
-            printf '%s' '$prop64' | base64 -d > "\$MODULE_PATH/module.prop"
-            printf '%s' '$hosts64' | base64 -d > "\$TMP"
-            chmod 0644 "\$TMP" "\$MODULE_PATH/module.prop"
+            printf '%s' '$prop64' | base64 -d > "${'$'}MODULE_PATH/module.prop"
+            printf '%s' '$hosts64' | base64 -d > "${'$'}TMP"
+            chmod 0644 "${'$'}TMP" "${'$'}MODULE_PATH/module.prop"
 
             LIVE_OWNED=0
-            if grep -q '^$ACTIVE_MARKER\$' "\$LIVE_HOSTS" ||
-               grep -q '^$DISABLED_MARKER\$' "\$LIVE_HOSTS"; then
+            if grep -q '^$ACTIVE_MARKER$' "${'$'}LIVE_HOSTS" ||
+               grep -q '^$DISABLED_MARKER$' "${'$'}LIVE_HOSTS"; then
                 LIVE_OWNED=1
             fi
 
             HAD_OLD=0
-            if [ -f "\$MODULE_HOSTS" ]; then
-                cp "\$MODULE_HOSTS" "\$OLD"
+            if [ -f "${'$'}MODULE_HOSTS" ]; then
+                cp "${'$'}MODULE_HOSTS" "${'$'}OLD"
                 HAD_OLD=1
             else
-                : > "\$OLD"
+                : > "${'$'}OLD"
             fi
 
-            if [ -f "\$MODULE_HOSTS" ]; then
-                cat "\$TMP" > "\$MODULE_HOSTS"
+            if [ -f "${'$'}MODULE_HOSTS" ]; then
+                cat "${'$'}TMP" > "${'$'}MODULE_HOSTS"
             else
-                cp "\$TMP" "\$MODULE_HOSTS"
+                cp "${'$'}TMP" "${'$'}MODULE_HOSTS"
             fi
 
             LIVE_APPLIED=0
-            if [ "\$LIVE_OWNED" = 1 ]; then
-                if ! cat "\$TMP" > "\$LIVE_HOSTS" 2>/dev/null || ! cmp -s "\$TMP" "\$LIVE_HOSTS"; then
-                    if [ "\$HAD_OLD" = 1 ]; then cat "\$OLD" > "\$MODULE_HOSTS" || true; else rm -f "\$MODULE_HOSTS"; fi
-                    cat "\$OLD" > "\$LIVE_HOSTS" 2>/dev/null || true
-                    rm -f "\$TMP" "\$OLD"
+            if [ "${'$'}LIVE_OWNED" = 1 ]; then
+                if ! cat "${'$'}TMP" > "${'$'}LIVE_HOSTS" 2>/dev/null || ! cmp -s "${'$'}TMP" "${'$'}LIVE_HOSTS"; then
+                    if [ "${'$'}HAD_OLD" = 1 ]; then cat "${'$'}OLD" > "${'$'}MODULE_HOSTS" || true; else rm -f "${'$'}MODULE_HOSTS"; fi
+                    cat "${'$'}OLD" > "${'$'}LIVE_HOSTS" 2>/dev/null || true
+                    rm -f "${'$'}TMP" "${'$'}OLD"
                     echo 'Could not update the live hosts mount safely; previous file restored.' >&2
                     exit 24
                 fi
                 LIVE_APPLIED=1
             fi
 
-            rm -f "\$MODULE_PATH/disable" "\$MODULE_PATH/remove"
-            touch "\$MODULE_PATH/auto_mount"
-            chmod 0644 "\$MODULE_HOSTS"
-            rm -f "\$TMP" "\$OLD"
-            echo "LIVE_APPLIED=\$LIVE_APPLIED"
+            rm -f "${'$'}MODULE_PATH/disable" "${'$'}MODULE_PATH/remove"
+            touch "${'$'}MODULE_PATH/auto_mount"
+            chmod 0644 "${'$'}MODULE_HOSTS"
+            rm -f "${'$'}TMP" "${'$'}OLD"
+            echo "LIVE_APPLIED=${'$'}LIVE_APPLIED"
             echo 'ClearShield hosts module updated'
         """.trimIndent()
+
         val result = runSu(script)
         return if (result.first == 0) {
             val liveApplied = result.second.contains("LIVE_APPLIED=1")
@@ -127,78 +125,79 @@ object RootHostsInstaller {
                 .putBoolean(AppPrefs.KEY_ROOT_PENDING_ACTIVE, true)
                 .putInt(AppPrefs.KEY_ROOT_INSTALL_BOOT_COUNT, bootCount)
                 .apply()
-            val message = if (liveApplied) {
-                "Protection enabled now for ${entries.size} domains. No reboot needed."
-            } else {
-                "Module installed for ${entries.size} domains. Reboot once to activate root hosts protection."
-            }
-            Result(true, message)
+            Result(
+                true,
+                if (liveApplied) {
+                    "Protection enabled now for ${entries.size} domains. No reboot needed."
+                } else {
+                    "Module installed for ${entries.size} domains. Reboot once to activate root hosts protection."
+                }
+            )
         } else {
             Result(false, result.second.ifBlank { "Root module installation failed (exit ${result.first})." })
         }
     }
 
     /**
-     * Stops ClearShield hosts filtering immediately by writing a clean hosts file
-     * through the already-mounted file, verifies what Android sees, then disables
-     * the module for the next boot. The module is not unmounted or removed blindly.
+     * Replace ClearShield's live hosts entries with the saved original file,
+     * verify Android's visible file, then disable the module for the next boot.
      */
     fun disableProtection(context: Context): Result {
         if (!hasRoot()) return Result(false, "Root permission was not granted.")
+
         val script = """
             set -e
             MODULE_PATH='$MODULE_PATH'
             LIVE_HOSTS='$LIVE_HOSTS_PATH'
-            MODULE_HOSTS="\$MODULE_PATH/system/etc/hosts"
-            ORIGINAL_HOSTS="\$MODULE_PATH/hosts.original"
-            TMP="/data/local/tmp/clearshield-clean-hosts.\$\$"
-            OLD="/data/local/tmp/clearshield-active-hosts.\$\$"
+            MODULE_HOSTS="${'$'}MODULE_PATH/system/etc/hosts"
+            ORIGINAL_HOSTS="${'$'}MODULE_PATH/hosts.original"
+            TMP="/data/local/tmp/clearshield-clean-hosts.${'$'}${'$'}"
+            OLD="/data/local/tmp/clearshield-active-hosts.${'$'}${'$'}"
 
-            if [ ! -d "\$MODULE_PATH" ]; then
+            if [ ! -d "${'$'}MODULE_PATH" ]; then
                 echo 'LIVE_APPLIED=0'
                 echo 'ClearShield root module is already absent'
                 exit 0
             fi
 
             LIVE_OWNED=0
-            if grep -q '^$ACTIVE_MARKER\$' "\$LIVE_HOSTS" ||
-               grep -q '^$DISABLED_MARKER\$' "\$LIVE_HOSTS"; then
+            if grep -q '^$ACTIVE_MARKER$' "${'$'}LIVE_HOSTS" ||
+               grep -q '^$DISABLED_MARKER$' "${'$'}LIVE_HOSTS"; then
                 LIVE_OWNED=1
             fi
 
-            if [ "\$LIVE_OWNED" != 1 ] || [ ! -f "\$MODULE_HOSTS" ]; then
-                touch "\$MODULE_PATH/disable"
+            if [ "${'$'}LIVE_OWNED" != 1 ] || [ ! -f "${'$'}MODULE_HOSTS" ]; then
+                touch "${'$'}MODULE_PATH/disable"
                 echo 'LIVE_APPLIED=0'
                 echo 'ClearShield hosts filtering is already inactive; module disabled for next boot'
                 exit 0
             fi
 
-            if [ -s "\$ORIGINAL_HOSTS" ]; then
-                cp "\$ORIGINAL_HOSTS" "\$TMP.original"
+            if [ -s "${'$'}ORIGINAL_HOSTS" ]; then
+                cp "${'$'}ORIGINAL_HOSTS" "${'$'}TMP.original"
             else
-                printf '%s' '$FALLBACK_HOSTS' > "\$TMP.original"
+                printf '%s' '$FALLBACK_HOSTS' > "${'$'}TMP.original"
             fi
             {
                 printf '%s\n' '$DISABLED_MARKER'
-                cat "\$TMP.original"
-            } > "\$TMP"
+                cat "${'$'}TMP.original"
+            } > "${'$'}TMP"
 
-            cp "\$MODULE_HOSTS" "\$OLD"
-            # Write into the existing file in-place so a bind-mounted hosts file
-            # changes immediately instead of waiting for the next boot.
-            if ! cat "\$TMP" > "\$MODULE_HOSTS" 2>/dev/null ||
-               ! cat "\$TMP" > "\$LIVE_HOSTS" 2>/dev/null ||
-               ! cmp -s "\$TMP" "\$LIVE_HOSTS"; then
-                cat "\$OLD" > "\$MODULE_HOSTS" 2>/dev/null || true
-                cat "\$OLD" > "\$LIVE_HOSTS" 2>/dev/null || true
-                rm -f "\$TMP" "\$TMP.original" "\$OLD"
+            cp "${'$'}MODULE_HOSTS" "${'$'}OLD"
+            # Updating both paths in-place supports file bind mounts and overlayfs views.
+            if ! cat "${'$'}TMP" > "${'$'}MODULE_HOSTS" 2>/dev/null ||
+               ! cat "${'$'}TMP" > "${'$'}LIVE_HOSTS" 2>/dev/null ||
+               ! cmp -s "${'$'}TMP" "${'$'}LIVE_HOSTS"; then
+                cat "${'$'}OLD" > "${'$'}MODULE_HOSTS" 2>/dev/null || true
+                cat "${'$'}OLD" > "${'$'}LIVE_HOSTS" 2>/dev/null || true
+                rm -f "${'$'}TMP" "${'$'}TMP.original" "${'$'}OLD"
                 echo 'Live hosts file could not be safely restored. Protection may still be active.' >&2
                 exit 25
             fi
 
-            touch "\$MODULE_PATH/disable"
+            touch "${'$'}MODULE_PATH/disable"
             ndc resolver flushdefaultif >/dev/null 2>&1 || true
-            rm -f "\$TMP" "\$TMP.original" "\$OLD"
+            rm -f "${'$'}TMP" "${'$'}TMP.original" "${'$'}OLD"
             echo 'LIVE_APPLIED=1'
             echo 'ClearShield protection disabled immediately'
         """.trimIndent()
@@ -235,16 +234,13 @@ object RootHostsInstaller {
             "if [ -d '$MODULE_PATH' ]; then touch '$MODULE_PATH/disable' '$MODULE_PATH/remove'; fi; echo 'Module cleanup queued'"
         )
         return if (removal.first == 0) {
-            Result(true, "Protection is OFF now. Module cleanup is queued for the next root-manager boot; no reboot is needed to stop blocking.")
+            Result(true, "Protection is OFF now. Module cleanup is queued for the next root-manager boot; blocking is already stopped.")
         } else {
             Result(true, disabled.message)
         }
     }
 
-    /**
-     * Keep the command line passed to su short. Large hosts scripts are streamed
-     * through stdin to avoid Android's process argument-size limit (E2BIG).
-     */
+    /** Run a short su command and stream large scripts through stdin (avoids E2BIG). */
     private fun runSu(command: String): Pair<Int, String> {
         return try {
             val process = ProcessBuilder("su", "-c", "sh")
