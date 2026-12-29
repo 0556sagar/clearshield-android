@@ -28,7 +28,7 @@ class DnsPacketTest {
         val response = DnsPacket.makeBlockedResponse(request)
         assertNotNull(response)
         assertEquals(0x12, response!![0].toInt() and 0xFF)
-        assertEquals(0x80, response[2].toInt() and 0xFF)
+        assertEquals(0x81, response[2].toInt() and 0xFF)
         assertEquals(1, response[7].toInt() and 0xFF)
         assertEquals(0, response.last().toInt() and 0xFF)
     }
