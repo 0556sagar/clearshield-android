@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -47,3 +47,29 @@ jobs:
           name: clearshield-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Publish v1.0.0')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: ClearShield v1.0.0
+          target_commitish: ${{ github.sha }}
+          body: |
+            ## ClearShield v1.0.0
+
+            First Android release.
+
+            - No-root DNS filtering VPN
+            - Systemless hosts mode for Magisk / KernelSU
+            - Custom block and allow rules
+            - Downloadable hosts lists
+            - Cloudflare and Quad9 upstream DNS
+            - DNS activity history
+
+            Debug APK built by GitHub Actions. VPN filtering currently handles IPv4 UDP DNS on port 53.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
