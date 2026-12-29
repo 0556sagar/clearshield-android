@@ -41,6 +41,21 @@ class MainActivity : AppCompatActivity() {
         refreshStatus()
     }
 
+    override fun onResume() {
+        super.onResume()
+        val prefs = AppPrefs.prefs(this)
+        if (prefs.getString(AppPrefs.KEY_MODE, "vpn") == "root" &&
+            prefs.getBoolean(AppPrefs.KEY_ROOT_PENDING_ACTIVE, false)) {
+            worker.execute {
+                val live = RootHostsInstaller.isProtectionLive()
+                if (live != null) {
+                    prefs.edit().putBoolean(AppPrefs.KEY_ACTIVE, live).apply()
+                }
+                main.post { refreshStatus() }
+            }
+        }
+    }
+
     private fun buildScreen() {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.rgb(246, 248, 250))
@@ -121,7 +136,7 @@ class MainActivity : AppCompatActivity() {
         page.addView(actionButton("View DNS activity log") { logsDialog() })
         page.addView(space(10))
         page.addView(label(
-            "VPN mode filters IPv4 UDP DNS on port 53. Root mode installs a systemless hosts module; reboot is required after installation or removal. DNS-over-HTTPS, hard-coded IPs and some Private DNS configurations may bypass domain filtering.",
+            "VPN mode filters IPv4 UDP DNS on port 53. Root mode applies hosts changes live when the root manager exposes a writable mounted hosts file; first-time module activation may need one reboot. Disabling protection restores the saved hosts file immediately when live apply is supported. DNS-over-HTTPS, hard-coded IPs and some Private DNS configurations may bypass filtering.",
             12f, Color.rgb(95, 105, 115)
         ))
     }
@@ -156,16 +171,45 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == VPN_REQUEST && resultCode == RESULT_OK) startVpnService()
     }
 
+    private fun stopVpnProtection() {
+        val intent = Intent(this, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP)
+        try {
+            startService(intent)
+        } catch (_: Exception) {
+            try { stopService(Intent(this, DnsVpnService::class.java)) } catch (_: Exception) { }
+        }
+    }
+
     private fun disableProtection() {
-        if (rootSwitch.isChecked) {
-            removeRootModule()
+        // Always stop the VPN first, even if root mode was selected previously.
+        stopVpnProtection()
+        val prefs = AppPrefs.prefs(this)
+        val rootMayBeInstalled = rootSwitch.isChecked ||
+            prefs.getBoolean(AppPrefs.KEY_ROOT_PENDING_ACTIVE, false)
+
+        if (!rootMayBeInstalled) {
+            prefs.edit().putBoolean(AppPrefs.KEY_ACTIVE, false).apply()
+            refreshStatus()
+            Toast.makeText(this, "ClearShield protection is OFF", Toast.LENGTH_SHORT).show()
             return
         }
-        try {
-            startService(Intent(this, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
-        } catch (_: Exception) { }
-        AppPrefs.prefs(this).edit().putBoolean(AppPrefs.KEY_ACTIVE, false).apply()
-        refreshStatus()
+
+        Toast.makeText(this, "Disabling ClearShield hosts protection…", Toast.LENGTH_SHORT).show()
+        worker.execute {
+            val result = RootHostsInstaller.disableProtection(this)
+            main.post {
+                if (result.success) {
+                    prefs.edit().putBoolean(AppPrefs.KEY_ACTIVE, false).apply()
+                } else {
+                    // Keep the status honest if the live hosts file could not be changed.
+                    RootHostsInstaller.isProtectionLive()?.let { live ->
+                        prefs.edit().putBoolean(AppPrefs.KEY_ACTIVE, live).apply()
+                    }
+                }
+                Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                refreshStatus()
+            }
+        }
     }
 
     private fun updateLists() {
@@ -191,6 +235,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun removeRootModule() {
+        stopVpnProtection()
         worker.execute {
             val result = RootHostsInstaller.uninstall(this)
             main.post {
