@@ -27,6 +27,9 @@ class DnsVpnService : VpnService() {
         private const val DNS_ADDRESS = "10.77.0.2"
         private const val PRIMARY_DNS = "1.1.1.1"
         private const val SECONDARY_DNS = "9.9.9.9"
+        @Volatile private var protectionRunning = false
+
+        fun isProtectionRunning(): Boolean = protectionRunning
     }
 
     private val running = AtomicBoolean(false)
@@ -55,10 +58,12 @@ class DnsVpnService : VpnService() {
 
                 if (tunnel == null) {
                     running.set(false)
+                    protectionRunning = false
                     stopSelf()
                     return START_NOT_STICKY
                 }
 
+                protectionRunning = true
                 AppPrefs.prefs(this).edit()
                     .putBoolean(AppPrefs.KEY_ACTIVE, true)
                     .apply()
@@ -164,6 +169,7 @@ class DnsVpnService : VpnService() {
 
     private fun stopProtection() {
         running.set(false)
+        protectionRunning = false
         try { tunnel?.close() } catch (_: Exception) { }
         tunnel = null
         AppPrefs.prefs(this).edit().putBoolean(AppPrefs.KEY_ACTIVE, false).apply()
