@@ -156,7 +156,245 @@ object RootHostsInstaller {
 
             # If there is no ClearShield marker in the visible file, blocking is
             # already off. Still disable the module so it cannot mount next boot.
-            if ! grep -Fqx '$ACTIVE_MARKER' "${'$'}LIVE_HOSTS"; then
+            if ! grep -Fqx '$ACTIVE_MARKER' "${'
+                touch "${'$'}MODULE_PATH/disable"
+                echo 'LIVE_APPLIED=1'
+                echo 'ClearShield hosts protection is already inactive'
+                exit 0
+            fi
+
+            if [ ! -s "${'$'}ORIGINAL_HOSTS" ]; then
+                echo 'Saved original hosts backup is missing; refusing an unsafe restore.' >&2
+                exit 27
+            fi
+            cp "${'$'}ORIGINAL_HOSTS" "${'$'}TMP"
+            chmod 0644 "${'$'}TMP"
+
+            RESTORED=0
+            if cat "${'$'}TMP" > "${'$'}LIVE_HOSTS" 2>/dev/null &&
+               cmp -s "${'$'}TMP" "${'$'}LIVE_HOSTS"; then
+                RESTORED=1
+            else
+                # This also replaces a previous ClearShield bind mount.
+                if mount -o bind "${'$'}TMP" "${'$'}LIVE_HOSTS" 2>/dev/null &&
+                   cmp -s "${'$'}TMP" "${'$'}LIVE_HOSTS" &&
+                   ! grep -Fqx '$ACTIVE_MARKER' "${'$'}LIVE_HOSTS"; then
+                    RESTORED=1
+                fi
+            fi
+
+            if [ "${'$'}RESTORED" != 1 ] || grep -Fqx '$ACTIVE_MARKER' "${'$'}LIVE_HOSTS"; then
+                echo 'Live hosts restore failed. Protection may still be active.' >&2
+                exit 25
+            fi
+
+            touch "${'$'}MODULE_PATH/disable"
+            ndc resolver flushdefaultif >/dev/null 2>&1 || true
+            rm -f "${'$'}TMP"
+            echo 'LIVE_APPLIED=1'
+            echo 'ClearShield hosts protection disabled immediately'
+        """.trimIndent()
+
+        val result = runSu(script)
+        if (result.first != 0 || !result.second.contains("LIVE_APPLIED=1")) {
+            RootHostsInstaller.isProtectionLive()?.let { live ->
+                AppPrefs.prefs(context).edit().putBoolean(AppPrefs.KEY_ACTIVE, live).apply()
+            }
+            return Result(false, result.second.ifBlank { "Could not restore the live hosts file (exit ${result.first})." })
+        }
+
+        val bootCount = try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        } catch (_: Exception) { 0 }
+        AppPrefs.prefs(context).edit()
+            .putBoolean(AppPrefs.KEY_ACTIVE, false)
+            .putBoolean(AppPrefs.KEY_ROOT_PENDING_REBOOT, false)
+            .putBoolean(AppPrefs.KEY_ROOT_PENDING_ACTIVE, false)
+            .putInt(AppPrefs.KEY_ROOT_INSTALL_BOOT_COUNT, bootCount)
+            .apply()
+
+        return Result(true, "All ClearShield host blocking is OFF now. Original hosts restored; no reboot needed.")
+    }
+
+    fun uninstall(context: Context): Result {
+        val disabled = disableProtection(context)
+        if (!disabled.success) return disabled
+
+        val removal = runSu(
+            "if [ -d '$MODULE_PATH' ]; then touch '$MODULE_PATH/disable' '$MODULE_PATH/remove'; fi; echo 'Module cleanup queued'"
+        )
+        return if (removal.first == 0) {
+            Result(true, "Protection is OFF now. Module cleanup is queued for the next root-manager boot.")
+        } else {
+            Result(true, disabled.message)
+        }
+    }
+
+    /** Stream scripts over stdin to avoid E2BIG on large hosts lists. */
+    private fun runSu(command: String): Pair<Int, String> {
+        return try {
+            val process = ProcessBuilder("su", "-c", "sh")
+                .redirectErrorStream(true)
+                .start()
+
+            val output = StringBuilder()
+            val readerThread = Thread {
+                process.inputStream.bufferedReader().use { reader ->
+                    val buffer = CharArray(4096)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        synchronized(output) { output.append(buffer, 0, count) }
+                    }
+                }
+            }.apply {
+                name = "ClearShield-su-output"
+                isDaemon = true
+                start()
+            }
+
+            process.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(command)
+                writer.newLine()
+                writer.write("exit")
+                writer.newLine()
+            }
+
+            if (!process.waitFor(60, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                process.waitFor()
+                readerThread.join(1_000)
+                return Pair(124, "Root command timed out.")
+            }
+
+            readerThread.join(1_000)
+            val message = synchronized(output) { output.toString().trim() }
+            Pair(process.exitValue(), message)
+        } catch (error: Exception) {
+            Pair(127, error.message ?: "Unable to execute su.")
+        }
+    }
+}
+}LIVE_HOSTS" && ! grep -Fqx '$DISABLED_MARKER' "${'
+                touch "${'$'}MODULE_PATH/disable"
+                echo 'LIVE_APPLIED=1'
+                echo 'ClearShield hosts protection is already inactive'
+                exit 0
+            fi
+
+            if [ ! -s "${'$'}ORIGINAL_HOSTS" ]; then
+                echo 'Saved original hosts backup is missing; refusing an unsafe restore.' >&2
+                exit 27
+            fi
+            cp "${'$'}ORIGINAL_HOSTS" "${'$'}TMP"
+            chmod 0644 "${'$'}TMP"
+
+            RESTORED=0
+            if cat "${'$'}TMP" > "${'$'}LIVE_HOSTS" 2>/dev/null &&
+               cmp -s "${'$'}TMP" "${'$'}LIVE_HOSTS"; then
+                RESTORED=1
+            else
+                # This also replaces a previous ClearShield bind mount.
+                if mount -o bind "${'$'}TMP" "${'$'}LIVE_HOSTS" 2>/dev/null &&
+                   cmp -s "${'$'}TMP" "${'$'}LIVE_HOSTS" &&
+                   ! grep -Fqx '$ACTIVE_MARKER' "${'$'}LIVE_HOSTS"; then
+                    RESTORED=1
+                fi
+            fi
+
+            if [ "${'$'}RESTORED" != 1 ] || grep -Fqx '$ACTIVE_MARKER' "${'$'}LIVE_HOSTS"; then
+                echo 'Live hosts restore failed. Protection may still be active.' >&2
+                exit 25
+            fi
+
+            touch "${'$'}MODULE_PATH/disable"
+            ndc resolver flushdefaultif >/dev/null 2>&1 || true
+            rm -f "${'$'}TMP"
+            echo 'LIVE_APPLIED=1'
+            echo 'ClearShield hosts protection disabled immediately'
+        """.trimIndent()
+
+        val result = runSu(script)
+        if (result.first != 0 || !result.second.contains("LIVE_APPLIED=1")) {
+            RootHostsInstaller.isProtectionLive()?.let { live ->
+                AppPrefs.prefs(context).edit().putBoolean(AppPrefs.KEY_ACTIVE, live).apply()
+            }
+            return Result(false, result.second.ifBlank { "Could not restore the live hosts file (exit ${result.first})." })
+        }
+
+        val bootCount = try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        } catch (_: Exception) { 0 }
+        AppPrefs.prefs(context).edit()
+            .putBoolean(AppPrefs.KEY_ACTIVE, false)
+            .putBoolean(AppPrefs.KEY_ROOT_PENDING_REBOOT, false)
+            .putBoolean(AppPrefs.KEY_ROOT_PENDING_ACTIVE, false)
+            .putInt(AppPrefs.KEY_ROOT_INSTALL_BOOT_COUNT, bootCount)
+            .apply()
+
+        return Result(true, "All ClearShield host blocking is OFF now. Original hosts restored; no reboot needed.")
+    }
+
+    fun uninstall(context: Context): Result {
+        val disabled = disableProtection(context)
+        if (!disabled.success) return disabled
+
+        val removal = runSu(
+            "if [ -d '$MODULE_PATH' ]; then touch '$MODULE_PATH/disable' '$MODULE_PATH/remove'; fi; echo 'Module cleanup queued'"
+        )
+        return if (removal.first == 0) {
+            Result(true, "Protection is OFF now. Module cleanup is queued for the next root-manager boot.")
+        } else {
+            Result(true, disabled.message)
+        }
+    }
+
+    /** Stream scripts over stdin to avoid E2BIG on large hosts lists. */
+    private fun runSu(command: String): Pair<Int, String> {
+        return try {
+            val process = ProcessBuilder("su", "-c", "sh")
+                .redirectErrorStream(true)
+                .start()
+
+            val output = StringBuilder()
+            val readerThread = Thread {
+                process.inputStream.bufferedReader().use { reader ->
+                    val buffer = CharArray(4096)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        synchronized(output) { output.append(buffer, 0, count) }
+                    }
+                }
+            }.apply {
+                name = "ClearShield-su-output"
+                isDaemon = true
+                start()
+            }
+
+            process.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(command)
+                writer.newLine()
+                writer.write("exit")
+                writer.newLine()
+            }
+
+            if (!process.waitFor(60, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                process.waitFor()
+                readerThread.join(1_000)
+                return Pair(124, "Root command timed out.")
+            }
+
+            readerThread.join(1_000)
+            val message = synchronized(output) { output.toString().trim() }
+            Pair(process.exitValue(), message)
+        } catch (error: Exception) {
+            Pair(127, error.message ?: "Unable to execute su.")
+        }
+    }
+}
+}LIVE_HOSTS"; then
                 touch "${'$'}MODULE_PATH/disable"
                 echo 'LIVE_APPLIED=1'
                 echo 'ClearShield hosts protection is already inactive'
